@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from pwdlib import PasswordHash
 from app.core.config import settings
+import hmac,hashlib
 
 _hasher = PasswordHash.recommended()
 
@@ -18,3 +19,9 @@ def create_access_token(user_id: int, role: str) -> str:
 
 def decode_access_token(token: str) -> dict:
     return jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+
+def sign_payload(body : bytes) -> str:
+    return hmac.new(settings.webhook_secret.encode(), body, hashlib.sha256).hexdigest()
+
+def verify_signature(body: bytes, signature: str) -> bool:
+    return hmac.compare_digest(sign_payload(body), signature)

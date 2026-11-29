@@ -68,3 +68,11 @@ class BookingOut(BaseModel):
             "%d %b %Y, %I:%M %p"
         )
 
+class PayOut(BaseModel):
+    booking_id : int
+    payment_ref : str
+
+class WebHookIn(BaseModel):
+    provider_event_id : str
+    payment_ref : str
+    status : str

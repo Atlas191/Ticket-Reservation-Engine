@@ -4,7 +4,8 @@ from sqlalchemy import select
 from app.models.tables import Seat,Booking,Event
 from datetime import datetime,timezone,timedelta
 from app.core.config import settings
-
+import uuid
+# UUID (Universally Unique Identifier)
 
 
 def hold_seats(event_id : int, seat_ids : list[int], user_id : int, db : Session) -> Booking:
@@ -74,6 +75,30 @@ def cancel_booking(booking_id : int, user_id : int , db : Session) ->Booking:
     seat.hold_expires_at = None
 
   booking.status = "CANCELLED"
+  db.commit()
+  db.refresh(booking)
+  return booking
+
+
+def start_payment(booking_id : int , user_id : int, db : Session) -> Booking:
+  booking = db.scalar(select(Booking).where(Booking.id == booking_id).with_for_update())
+  if booking is None or booking.user_id != user_id:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND , detail= 'There is no such booking, check id or user_id')
+
+  if booking.status != "HELD":
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT , detail= 'Invalid booking')
+
+  now = datetime.now(timezone.utc)
+  if booking.expires_at < now:
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT , detail= 'Booking has expired')
+
+  if booking.payment_ref is None:
+    booking.payment_ref = "pay_" + uuid.uuid4().hex
+    #(calling pay twice returns the same ref)
+  
   db.commit()
   db.refresh(booking)
   return booking

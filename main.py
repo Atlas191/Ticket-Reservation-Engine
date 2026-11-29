@@ -3,7 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.redis_client import redis_client
-from app.routers import auth,event,bookings
+from app.routers import auth,event,bookings,webhooks
 from app.models.tables import User
 from app.deps import get_current_user,require_admin
 from app.expiry_cleaner import run_cleaner
@@ -23,6 +23,8 @@ App = FastAPI(title="Yayyyy",lifespan=lifespan)
 App.include_router(auth.router)
 App.include_router(event.router)
 App.include_router(bookings.router)
+App.include_router(webhooks.router)
+
 
 @App.get('/health')
 def health(response : Response, db : Session = Depends(get_db)):

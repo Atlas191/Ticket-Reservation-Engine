@@ -21,7 +21,7 @@ class TokenOut(BaseModel):
 
 class EventCreate(BaseModel):
     name : str = Field(min_length=5, max_length=100)
-    venue : str = Field(min_length=10, max_length=150)
+    venue : str = Field(min_length=5, max_length=150)
     starts_at : datetime
     rows : int = Field(ge=1, le=20)
     seats_per_row : int = Field(ge=5,le=50)

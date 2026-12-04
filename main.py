@@ -1,4 +1,4 @@
-from fastapi import FastAPI,Response,Depends
+from fastapi import FastAPI,Response,Depends,Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.db.session import get_db
@@ -9,7 +9,9 @@ from app.deps import get_current_user,require_admin
 from app.expiry_cleaner import run_cleaner
 from contextlib import asynccontextmanager
 import asyncio
+import logging, time, json
 
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 @asynccontextmanager
 async def lifespan(app):
@@ -24,6 +26,17 @@ App.include_router(auth.router)
 App.include_router(event.router)
 App.include_router(bookings.router)
 App.include_router(webhooks.router)
+
+@App.middleware("http")
+async def log_requests(request: Request, call_next):
+  start = time.perf_counter()
+  response = await call_next(request)
+  ms = round((time.perf_counter() - start) * 1000, 1)
+  logging.getLogger("ticket").info(json.dumps({
+      "event": "request", "method": request.method,
+      "path": request.url.path, "status": response.status_code, "ms": ms,
+  }))
+  return response
 
 
 @App.get('/health')
@@ -51,3 +64,5 @@ def me(user: User = Depends(get_current_user)):
 @App.get("/admin-only")
 def admin_only(user: User = Depends(require_admin)):
     return {"ok": True}
+
+

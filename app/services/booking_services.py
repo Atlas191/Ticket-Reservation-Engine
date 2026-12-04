@@ -102,3 +102,9 @@ def start_payment(booking_id : int , user_id : int, db : Session) -> Booking:
   db.commit()
   db.refresh(booking)
   return booking
+
+
+def list_my_bookings(user_id : int, db : Session) -> list[Booking]:
+  stmt = (select(Booking).where(Booking.user_id == user_id).order_by(Booking.created_at.desc()).limit(50))
+  return db.scalars(stmt).all()
+

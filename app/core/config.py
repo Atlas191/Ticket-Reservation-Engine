@@ -8,6 +8,7 @@ class Settings(BaseSettings):
   webhook_secret : str
   jwt_secret : str
   hold_minutes : int = 10
+  hold_rate_limit : int = 10
   
   jwt_expire_minutes: int = 60
 

@@ -4,7 +4,7 @@ from app.db.session import get_db
 from app.deps import get_current_user
 from app.models.tables import User
 from app.schemas.data_models import BookingOut,PayOut
-from app.services.booking_services import cancel_booking,start_payment
+from app.services.booking_services import cancel_booking,start_payment,list_my_bookings
 
 router = APIRouter(prefix="/bookings",tags=['Bookings'])
 
@@ -18,3 +18,6 @@ def pay(booking_id : int ,db: Session = Depends(get_db), user : User = Depends(g
   booking = start_payment(booking_id,user.id,db)
   return PayOut(booking_id=booking.id, payment_ref=booking.payment_ref)
 
+@router.get("/me", response_model= list[BookingOut])
+def my_bookings(db: Session = Depends(get_db), user : User = Depends(get_current_user)):
+  return list_my_bookings(user.id, db)

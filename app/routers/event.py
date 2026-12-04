@@ -6,6 +6,7 @@ from app.models.tables import User
 from app.schemas.data_models import EventCreate, EventOut, EventPage, SeatOut,BookingOut,HoldIn
 from app.services.event_services import create_event,list_events,get_seat_map
 from app.services.booking_services import hold_seats
+from app.core.rate_limit import hold_rate_limit
 
 router = APIRouter(prefix='/events',tags=['events'])
 
@@ -29,6 +30,6 @@ def seat_map(event_id : int, db: Session = Depends(get_db), user : User = Depend
 
 ## Used to Hold the seats for a specific time (eg :- 10 mins)
 
-@router.post("/{event_id}/holds",response_model=BookingOut,status_code=201,description='Books the Seats for event')
+@router.post("/{event_id}/holds",response_model=BookingOut,status_code=201,description='Books the Seats for event',dependencies=[Depends(hold_rate_limit)])
 def hold(event_id : int, body: HoldIn,db: Session = Depends(get_db),user : User = Depends(get_current_user)):
   return hold_seats(event_id,body.seat_ids,user.id,db)

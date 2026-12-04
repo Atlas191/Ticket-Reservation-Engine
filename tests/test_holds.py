@@ -35,3 +35,13 @@ def test_cannot_hold_more_than_six_seats(client, event, db):
     headers=auth(user),
   )
   assert r.status_code == 422
+
+def test_hold_rate_limit_gives_429(client, event, db):
+  user = make_user(db, "u@test.com")
+  codes = [
+      client.post(f"/events/{event.id}/holds", json={"seat_ids": [1]}, headers=auth(user)).status_code
+      for _ in range(11)
+  ]
+  assert codes[0] == 201
+  assert 429 not in codes[:10]
+  assert codes[10] == 429

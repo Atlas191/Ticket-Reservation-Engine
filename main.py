@@ -10,6 +10,9 @@ from app.expiry_cleaner import run_cleaner
 from contextlib import asynccontextmanager
 import asyncio
 import logging, time, json
+from fastapi.middleware.cors import CORSMiddleware
+from app.core.config import settings
+
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
@@ -18,6 +21,8 @@ async def lifespan(app):
   task = asyncio.create_task(run_cleaner())
   yield
   task.cancel()
+
+origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 
 App = FastAPI(title="Yayyyy",lifespan=lifespan)
 
@@ -37,6 +42,15 @@ async def log_requests(request: Request, call_next):
       "path": request.url.path, "status": response.status_code, "ms": ms,
   }))
   return response
+
+App.add_middleware(
+  CORSMiddleware,
+  allow_origins=origins,
+  allow_credentials=False,
+  allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+  allow_headers=["Authorization", "Content-Type"],
+  expose_headers=["Retry-After"],
+)
 
 
 @App.get('/health')

@@ -11,7 +11,9 @@ class Settings(BaseSettings):
   hold_rate_limit : int = 10
   
   jwt_expire_minutes: int = 60
+  cors_origins: str = ""
 
+  
 settings = Settings()
 
 

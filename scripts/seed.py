@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from app.core.security import hash_password
+from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.models.tables import User, Event, Seat
@@ -8,6 +9,9 @@ from app.models.tables import User, Event, Seat
 
 def seed():
   db = SessionLocal()
+  if db.scalar(select(User).where(User.email == "admin@example.com")):
+    print("Already seeded")
+    return
   try:
       admin = User(
           email="admin@example.com",

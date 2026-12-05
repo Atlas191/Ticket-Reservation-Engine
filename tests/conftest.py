@@ -1,10 +1,19 @@
 import os
 from dotenv import dotenv_values
+import psycopg
 
 # 1. set the environment FIRST, before anything from `app` is imported
 _env = dotenv_values(".env")
 os.environ["DATABASE_URL"] = _env["DATABASE_URL"].rsplit("/", 1)[0] + "/ticketdb_test"
 os.environ["REDIS_URL"] = _env["REDIS_URL"].rsplit("/", 1)[0] + "/1"
+
+
+
+_admin_url = _env["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://")
+with psycopg.connect(_admin_url, autocommit=True) as conn:
+  if not conn.execute("SELECT 1 FROM pg_database WHERE datname = 'ticketdb_test'").fetchone():
+    conn.execute("CREATE DATABASE ticketdb_test")
+
 
 # 2. only now import the app
 from datetime import datetime, timedelta, timezone

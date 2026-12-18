@@ -12,6 +12,7 @@ class Settings(BaseSettings):
   
   jwt_expire_minutes: int = 60
   cors_origins: str = ""
+  enable_payment_simulator: bool = False
 
   
 settings = Settings()

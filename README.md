@@ -4,7 +4,7 @@ A backend that lets many people book seats at the same time without two people e
 
 Think BookMyShow or IRCTC Tatkal: you pick a seat, the app says "you have 10 minutes to pay", and the seat is yours while you pay. If you pay, it is booked. If you don't, it goes back on sale.
 
-**Stack:** FastAPI · SQLAlchemy 2.0 (sync) · PostgreSQL 18 · Alembic · Redis 7 · pytest · Docker Compose · uv
+**Stack:** FastAPI · SQLAlchemy 2.0 (sync) · PostgreSQL 18 · Alembic · Redis 7 · pytest · Docker Compose · uv · Vanilla HTML/CSS/ES Modules (zero-dependency frontend)
 
 ## Results
 
@@ -13,7 +13,7 @@ Think BookMyShow or IRCTC Tatkal: you pick a seat, the app says "you have 10 min
 | 100 simultaneous requests for one seat (real HTTP, running container) | **1 booking, 99 conflicts, 0 double bookings**, p95 314 ms |
 | 200 simultaneous requests for one seat | **1 booking, 199 conflicts, 0 double bookings**, p95 491 ms |
 | In-process concurrency test (50 threads) | 1 × `201`, 49 × `409`, passed 10 / 10 runs |
-| Test suite | 21 tests (auth failures, 401/403/404/409/422/429, expiry, webhooks, concurrency) |
+| Test suite | 29 tests (auth failures, 401/403/404/409/422/429, expiry, webhooks, payment simulator, idempotent seed, concurrency) |
 | `GET /bookings/me` on 100k bookings | Seq Scan + Sort **2.50 ms** → Index Scan Backward **0.10 ms** |
 | Seat map on 100k seats | Seq Scan **2.75 ms** (743 pages) → Index Scan **0.11 ms** (9 pages) |
 
@@ -26,18 +26,19 @@ The index timings were measured on synthetic data (100k seats, 100k bookings) lo
 - Hold 1 to 6 seats of one event in a single request. All seats are held or none are.
 - A seat can never be held or booked by two users at once, even under heavy concurrency.
 - Holds last 10 minutes (configurable), then the seat is available again. Users can cancel their own hold.
-- Simulated payment: `POST /bookings/{id}/pay` returns a reference, and a signed webhook confirms it.
+- Simulated payment: `POST /bookings/{id}/pay` returns a reference, and a signed webhook confirms it. An optional env-flagged dev/demo simulator (`POST /bookings/{id}/simulate-payment`, off/`404` by default via `ENABLE_PAYMENT_SIMULATOR=false`) runs the same `process_payment_webhook` state machine on the caller's own `HELD` booking.
 - The webhook is HMAC-verified and idempotent. A payment that arrives after the hold expired becomes `REFUND_REQUIRED` and never double-books a seat.
 - Per-user rate limit on the hold endpoint (`429` with `Retry-After`), backed by Redis.
 - Structured JSON logs for every request and every important event.
+- Zero-dependency frontend (`frontend/`) with an interactive hold & 409-race sandbox on the landing page, live row-by-row seat map, `mm:ss` hold countdowns, 4-second toast progress indicators, bookings management, and admin event creation.
 
-Out of scope: a real payment gateway, a frontend, emails.
+Out of scope: a real payment gateway, emails.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    C[Client: Swagger / curl] -->|HTTP + JWT| API
+    C[Client: Frontend UI / Swagger / curl] -->|HTTP + JWT| API
     P[Payment provider] -->|signed webhook| API
     subgraph API[FastAPI app]
         R[Routers] --> S[Services]
@@ -136,7 +137,7 @@ docker compose exec api python -m scripts.seed
 - API docs (Swagger): http://localhost:8000/docs
 - Health check: `curl localhost:8000/health` → `{"app":"ok","db":"ok","redis":"ok"}`
 - Migrations run automatically when the `api` container starts.
-- The seed creates one admin (`admin@example.com` / `admin12345`, for local demos only) and one event with 100 seats.
+- The seed creates an admin (`admin@example.com` / `admin12345`), a demo user (`demo@example.com` / `demo12345`), 4 events, and pre-booked (`BOOKED`) seats (safe to run multiple times).
 
 Generate secrets with `openssl rand -hex 32`. Use a different value for `JWT_SECRET` and `WEBHOOK_SECRET`.
 
@@ -152,6 +153,8 @@ Generate secrets with `openssl rand -hex 32`. Use a different value for `JWT_SEC
 | `HOLD_MINUTES` | Hold duration (default `10`) |
 | `HOLD_RATE_LIMIT` | Hold requests per minute per user (default `10`) |
 | `JWT_EXPIRE_MINUTES` | Token lifetime (default `60`) |
+| `CORS_ORIGINS` | Comma-separated browser origins allowed by `CORSMiddleware` (e.g. `http://localhost:5500,http://127.0.0.1:5500,http://[::]:5500,http://localhost:8080`) |
+| `ENABLE_PAYMENT_SIMULATOR` | Enable `POST /bookings/{id}/simulate-payment` for local/demo use (default `false`, returns `404` when disabled) |
 
 Postgres is published on host port `5433` (not 5432) so it does not clash with a local Postgres.
 
@@ -162,12 +165,15 @@ Postgres is published on host port `5433` (not 5432) so it does not clash with a
 | GET | `/health` | public | App, DB and Redis status (`503` if one is down) |
 | POST | `/auth/register` | public | Create an account |
 | POST | `/auth/login` | public | Get a JWT (form fields: `username` is the email, `password`) |
+| GET | `/me` | user | Return the authenticated user's `id`, `email`, and `role` |
+| GET | `/admin-only` | admin | Diagnostic admin check |
 | POST | `/events` | admin | Create an event with its seats |
 | GET | `/events?skip=0&limit=10` | user | List events (paginated) |
 | GET | `/events/{id}/seats` | user | Seat map with status |
 | POST | `/events/{id}/holds` | user | Hold 1 to 6 seats (rate limited) |
 | DELETE | `/bookings/{id}` | user | Cancel your own hold |
 | POST | `/bookings/{id}/pay` | user | Start the simulated payment, returns `payment_ref` |
+| POST | `/bookings/{id}/simulate-payment` | user | Optional demo simulator (`ENABLE_PAYMENT_SIMULATOR=true`, `404` when disabled) |
 | POST | `/webhooks/payment` | provider | Signed payment confirmation |
 | GET | `/bookings/me` | user | Your bookings, newest first |
 
@@ -298,12 +304,12 @@ uv run pytest -v
 ```
 
 - Tests run against a separate `ticketdb_test` database (created automatically) and a separate Redis database (`/1`). `conftest.py` refuses to run if the connection points at any other database.
-- The suite covers: auth failures (`401`, `403`), validation (`422`), conflicts (`409`), not found (`404`), the rate limit (`429`), expiry and cancel, the all-or-nothing hold, duplicate / late / badly signed / failed webhooks, and a 50-thread concurrency test.
+- The suite covers: auth failures (`401`, `403`), validation (`422`), conflicts (`409`), not found (`404`), the rate limit (`429`), expiry and cancel, the all-or-nothing hold, duplicate / late / badly signed / failed webhooks, env-flagged payment simulator gating & late-payment handling, idempotent seeding, and a 50-thread concurrency test.
 
 ## Project layout
 
 ```
-main.py                  FastAPI app, router wiring, request logging, lifespan
+main.py                  FastAPI app, CORS, router wiring, request logging, lifespan
 app/
   deps.py                get_current_user, require_admin
   expiry_cleaner.py      sweeper loop
@@ -314,8 +320,12 @@ app/
   routers/               auth, event, bookings, webhooks
   services/              auth, event, booking, payment logic (including the locking code)
 alembic/                 migrations
+frontend/                Zero-dependency HTML/CSS/ES-module web client
+  docs/API_REFERENCE.md  Verified endpoint & schema reference
+  css/                   tokens (OKLCH light/dark), base, components, pages
+  js/                    api client, pub/sub store, hash router, modals/toasts, pages
 scripts/                 seed.py, load_test.py
-tests/                   pytest suite
+tests/                   pytest suite (29 tests)
 Dockerfile
 docker-compose.yml       api + postgres + redis
 ```
@@ -330,8 +340,23 @@ docker-compose.yml       api + postgres + redis
 - **Webhook replay protection** relies on the unique event id only. A signed timestamp would also reject old captured messages.
 - **The payment provider is simulated.** A real gateway would also need refunds for `REFUND_REQUIRED` bookings.
 
+## Frontend
+
+A zero-dependency HTML/CSS/ES-module client lives in `frontend/`:
+
+- **Landing page:** Centered hero with an interactive hold & `409`-conflict sandbox before login.
+- **Events & live seat map:** Paginated events (`#/events`), row-by-row seat selection up to 6 seats (`#/events/:id`), auto-refresh every 12s while visible, and clean `409` / `429` recovery.
+- **Bookings & payment:** Live `mm:ss` hold countdowns (`#/bookings`), status explanations for all 5 booking states, cancellation confirmation modal, `4s` toast progress bars, and optional one-click payment simulation when `ENABLE_PAYMENT_SIMULATOR=true`.
+- **Admin:** Event & seat generation (`#/admin`) for admin accounts; shows logged-in user email in the header and live service health (`app`, `db`, `redis`) in the footer.
+
+```bash
+cd frontend
+python3 -m http.server 5500
+```
+
+Open `http://localhost:5500` (or `http://[::]:5500`). Ensure `CORS_ORIGINS` in `.env` includes the origin you open in the browser, and run `docker compose up -d api` after changing `.env` (for example, to toggle `ENABLE_PAYMENT_SIMULATOR=true`). See [frontend/README.md](frontend/README.md) for deployment config (`frontend/env.js`) and troubleshooting.
+
 ## Roadmap
 
-- Deploy to Render
+- Deploy to Render / Cloudflare Pages
 - Seat-map caching in Redis
-- Frontend

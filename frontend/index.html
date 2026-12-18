@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ticket Engine — Live Seat Reservations</title>
+  <meta name="description" content="Reserve seats in real time with atomic holds and instant availability updates.">
+  <link rel="stylesheet" href="./css/tokens.css?v=6">
+  <link rel="stylesheet" href="./css/base.css?v=6">
+  <link rel="stylesheet" href="./css/components.css?v=6">
+  <link rel="stylesheet" href="./css/pages.css?v=6">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <div id="app-shell" class="app-shell">
+    <header id="site-header" class="site-header"></header>
+
+    <div id="global-banner" class="global-banner-region" aria-live="polite"></div>
+
+    <main id="main-content" class="main-content" tabindex="-1"></main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span class="footer-brand">Ticket Engine</span>
+        <span id="footer-health" class="footer-health"></span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+  <dialog id="app-modal" class="app-modal" aria-labelledby="app-modal-title"></dialog>
+
+  <script src="./env.js?v=7"></script>
+  <script type="module" src="./js/main.js?v=7"></script>
+</body>
+</html>

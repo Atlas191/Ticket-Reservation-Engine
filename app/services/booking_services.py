@@ -2,6 +2,8 @@ from fastapi import HTTPException,status
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.models.tables import Seat,Booking,Event
+from app.schemas.data_models import WebHookIn
+from app.services.payment_services import process_payment_webhook
 from datetime import datetime,timezone,timedelta
 from app.core.config import settings
 import uuid
@@ -107,4 +109,31 @@ def start_payment(booking_id : int , user_id : int, db : Session) -> Booking:
 def list_my_bookings(user_id : int, db : Session) -> list[Booking]:
   stmt = (select(Booking).where(Booking.user_id == user_id).order_by(Booking.created_at.desc()).limit(50))
   return db.scalars(stmt).all()
+
+
+def simulate_booking_payment(booking_id: int, user_id: int, db: Session) -> dict:
+  booking = db.scalar(select(Booking).where(Booking.id == booking_id).with_for_update())
+  if booking is None or booking.user_id != user_id:
+    db.rollback()
+    raise HTTPException(
+      status_code=status.HTTP_404_NOT_FOUND,
+      detail="There is no such booking, check id or user_id",
+    )
+
+  if booking.status != "HELD":
+    db.rollback()
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invalid booking")
+
+  if booking.payment_ref is None:
+    booking.payment_ref = "pay_" + uuid.uuid4().hex
+    db.flush()
+
+  return process_payment_webhook(
+    WebHookIn(
+      provider_event_id="sim_" + uuid.uuid4().hex,
+      payment_ref=booking.payment_ref,
+      status="succeeded",
+    ),
+    db,
+  )
 
